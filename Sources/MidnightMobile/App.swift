@@ -105,8 +105,8 @@ struct Sidebar: View {
                     .font(.system(size: 20, weight: .bold))
                     .foregroundStyle(Theme.headerGradient)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("Midnight Mobile").font(.system(size: 14, weight: .bold))
-                    Text("dev toolkit").font(.system(size: 11)).foregroundColor(Theme.textDim)
+                    Text("Mobile Toolkit").font(.system(size: 14, weight: .bold))
+                    Text("Android / Expo dev").font(.system(size: 11)).foregroundColor(Theme.textDim)
                 }
             }
             .padding(.horizontal, 18).padding(.top, 26).padding(.bottom, 22)

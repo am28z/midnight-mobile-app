@@ -86,7 +86,7 @@ struct ActionStatus: Equatable {
 
 @MainActor
 final class AppModel: ObservableObject {
-    @Published var log: String = "Welcome to Midnight Mobile.\nPick an action from the sidebar — output appears here.\n\n"
+    @Published var log: String = "Welcome to Mobile Toolkit.\nPick an action from the sidebar — output appears here.\n\n"
     @Published var running = false
     /// Short description of the in-flight task, shown in the status strip.
     @Published var currentTask = ""
@@ -113,6 +113,21 @@ final class AppModel: ObservableObject {
 
     private let runner = CommandRunner()
 
+    /// Path to the `mm` toolkit script. Bundled inside the .app (Contents/Resources)
+    /// when distributed — so the app is fully self-contained and needs no separate
+    /// install — falling back to a user-installed copy when running from source.
+    let toolkit: String = AppModel.resolveToolkit()
+
+    nonisolated static func resolveToolkit() -> String {
+        if let p = Bundle.main.path(forResource: "midnight-mobile", ofType: "zsh") { return p }
+        if let exe = Bundle.main.executableURL {
+            let res = exe.deletingLastPathComponent().deletingLastPathComponent()
+                .appendingPathComponent("Resources/midnight-mobile.zsh")
+            if FileManager.default.fileExists(atPath: res.path) { return res.path }
+        }
+        return FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".midnight-mobile.zsh").path
+    }
+
     /// Export the selected worktree's MM_APP into a command (so builds/processes use it).
     private func appEnv() -> String {
         selectedAppDir.isEmpty ? "" : "export MM_APP=\(shq(selectedAppDir)); "
@@ -132,12 +147,12 @@ final class AppModel: ObservableObject {
 
     /// Build a device-scoped command: pin worktree + target, source the toolkit, run `inner`.
     private func deviceCmd(_ inner: String) -> String {
-        "\(appEnv())\(targetEnv())source ~/.midnight-mobile.zsh; \(inner)"
+        "\(appEnv())\(targetEnv())source \(shq(toolkit)); \(inner)"
     }
 
     /// Build a worktree-scoped (non-device) command.
     private func appCmd(_ inner: String) -> String {
-        "\(appEnv())source ~/.midnight-mobile.zsh; \(inner)"
+        "\(appEnv())source \(shq(toolkit)); \(inner)"
     }
 
     // MARK: output — buffered so chatty builds don't thrash the UI
@@ -272,17 +287,19 @@ final class AppModel: ObservableObject {
 
     func refresh() {
         refreshing = true
+        let tk = toolkit
         DispatchQueue.global().async { [weak self] in
+            let src = "source \(shq(tk)) 2>/dev/null; "
             let devicesRaw = CommandRunner.capture("adb devices 2>/dev/null | awk 'NR>1 && $2==\"device\"{print $1}'")
             let avdsRaw = CommandRunner.capture("emulator -list-avds 2>/dev/null")
             let expo = CommandRunner.capture("command -v eas >/dev/null && eas whoami 2>/dev/null | head -1")
-            let proj = CommandRunner.capture("zsh -ic 'source ~/.midnight-mobile.zsh 2>/dev/null; print -r -- $MM_APP' 2>/dev/null")
+            let proj = CommandRunner.capture(src + "print -r -- \"$MM_APP\"")
             let adbOk = CommandRunner.capture("command -v adb >/dev/null && echo y")
             let easOk = CommandRunner.capture("command -v eas >/dev/null && echo y")
             let nodeOk = CommandRunner.capture("command -v node >/dev/null && echo y")
             let javaOk = CommandRunner.capture("/usr/libexec/java_home -v 17 >/dev/null 2>&1 && echo y")
             let avdmOk = CommandRunner.capture("command -v avdmanager >/dev/null 2>&1 || ls \"${ANDROID_HOME:-$HOME/Library/Android/sdk}\"/cmdline-tools/latest/bin/avdmanager >/dev/null 2>&1; [ $? -eq 0 ] && echo y")
-            let wtRaw = CommandRunner.capture("source ~/.midnight-mobile.zsh 2>/dev/null; root=$(git -C \"$MM_APP\" rev-parse --show-toplevel 2>/dev/null); [ -n \"$root\" ] && git -C \"$root\" worktree list 2>/dev/null")
+            let wtRaw = CommandRunner.capture(src + "root=$(git -C \"$MM_APP\" rev-parse --show-toplevel 2>/dev/null); [ -n \"$root\" ] && git -C \"$root\" worktree list 2>/dev/null")
             let wts = AppModel.parseWorktrees(wtRaw)
             let emuRaw = CommandRunner.capture("for d in $(adb devices 2>/dev/null | awk '/^emulator-/{print $1}'); do n=$(adb -s $d emu avd name 2>/dev/null | head -1 | tr -d '\\r'); echo \"${n:-$d} ($d)\"; done")
             DispatchQueue.main.async {
@@ -370,7 +387,26 @@ final class AppModel: ObservableObject {
     /// Human-readable name of the active target.
     var targetName: String { target.isEmpty ? "auto (first connected)" : target }
 
-    func login() { run("source ~/.midnight-mobile.zsh; mm whoami", title: "Expo account (use Terminal for interactive login)", key: "ship") }
+    func login() { run(appCmd("mm whoami"), title: "Expo account (use Login in Terminal to sign in)", key: "ship") }
+
+    /// Open Terminal running a bundled-toolkit command — for interactive flows that need
+    /// a TTY / password (mm setup installs, eas login). Writes a .command and opens it.
+    func runInTerminal(_ mmCommand: String, label: String) {
+        let body = "#!/bin/zsh\nsource \(shq(toolkit))\n\(mmCommand)\necho\necho '— done. You can close this window. —'\n"
+        let path = NSTemporaryDirectory() + "mm-\(label).command"
+        try? body.write(toFile: path, atomically: true, encoding: .utf8)
+        try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: path)
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+        p.arguments = ["-a", "Terminal", path]
+        try? p.run()
+    }
+
+    /// Guided dependency installer (interactive — opens Terminal so it can prompt + sudo).
+    func installDeps() { runInTerminal("mm setup", label: "setup"); appendLog("\n▸ Opened the guided installer in Terminal (mm setup). Answer the prompts there; it can install Homebrew/JDK/SDK/etc.\n"); flushLog() }
+
+    /// Interactive Expo login in Terminal.
+    func loginInTerminal() { runInTerminal("mm login", label: "login"); appendLog("\n▸ Opened Expo login in Terminal (mm login). Sign in there, then come back.\n"); flushLog() }
 
     func easBuild(_ profile: String) {
         run(appCmd("mm build eas \(shq(profile))"), title: "EAS cloud build: \(profile)", key: "ship")
@@ -430,7 +466,7 @@ final class AppModel: ObservableObject {
 
     func logs() { run(deviceCmd("mm logs"), title: "Tail logs on \(targetName) (Stop to end)", key: "develop") }
 
-    func setup() { run("source ~/.midnight-mobile.zsh; printf 'n\\nn\\nn\\nn\\nn\\nn\\nn\\n' | mm setup", title: "Dependency check (mm setup, dry)", key: "setup") }
+    func setup() { run(appCmd("printf 'n\\nn\\nn\\nn\\nn\\nn\\nn\\n' | mm setup"), title: "Dependency check (read-only)", key: "setup") }
 
     func addAVD(name: String, device: String, image: String) {
         let avdm = "\"$({ command -v avdmanager || echo \"${ANDROID_HOME:-$HOME/Library/Android/sdk}/cmdline-tools/latest/bin/avdmanager\"; } | head -1)\""
@@ -452,7 +488,7 @@ final class AppModel: ObservableObject {
     }
 
     func setProjectPath(_ path: String) {
-        run("source ~/.midnight-mobile.zsh; mm path \(shq(path))", title: "Set project folder", key: "setup")
+        run(appCmd("mm path \(shq(path))"), title: "Set project folder", key: "setup")
     }
 
     func openToolkitInTerminal() {

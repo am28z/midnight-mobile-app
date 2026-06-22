@@ -435,10 +435,11 @@ struct ShipPane: View {
                     .foregroundColor(model.expoAccount == "not logged in" ? Theme.bad : Theme.good)
                 Text(model.expoAccount).font(.system(size: 12))
                 Spacer()
-                ActionButton(title: "Check / Login in Terminal", icon: "terminal.fill") { model.openToolkitInTerminal(); model.login() }
-                    .frame(width: 230)
+                ActionButton(title: "Log in to Expo…", icon: "person.crop.circle.badge.plus", kind: .primary) { model.loginInTerminal() }
+                    .frame(width: 170)
+                ActionButton(title: "Check", icon: "arrow.clockwise") { model.login() }.frame(width: 110)
             }
-            Text("Interactive login runs in Terminal (mm login). After connecting, cloud builds and OTA work here.")
+            Text("“Log in” opens Terminal (mm login) to sign into your Expo account. After connecting, cloud builds and OTA work here.")
                 .font(.system(size: 11)).foregroundColor(Theme.textDim)
         }
         Card("Cloud build (EAS)") {
@@ -465,11 +466,11 @@ struct SetupPane: View {
         PaneHeader(title: "Setup", subtitle: "Dependencies and project location")
         ResultBanner(key: "setup")
         Card("Dependencies") {
-            Text("Checks Homebrew, fzf, node, JDK 17, eas-cli, Android SDK, cmdline-tools, and your Expo login. To actually install missing items, run “mm setup” in Terminal (it prompts before each install).")
+            Text("Everything the app needs: Homebrew, fzf, node, JDK 17, eas-cli, Android SDK + emulator, cmdline-tools, and your Expo login. “Install everything” opens a guided installer in Terminal that sets it all up (it asks before each step and can prompt for your password). “Check” just reports what's present.")
                 .font(.system(size: 11.5)).foregroundColor(Theme.textDim)
             HStack(spacing: 10) {
-                ActionButton(title: "Check dependencies", icon: "checklist", kind: .primary, disabled: model.running) { model.setup() }.frame(width: 200)
-                ActionButton(title: "Open Terminal", icon: "terminal.fill") { model.openToolkitInTerminal() }.frame(width: 160)
+                ActionButton(title: "Install everything…", icon: "wand.and.stars", kind: .primary) { model.installDeps() }.frame(width: 200)
+                ActionButton(title: "Check dependencies", icon: "checklist", disabled: model.running) { model.setup() }.frame(width: 190)
             }
         }
         Card("Project & worktree") {
