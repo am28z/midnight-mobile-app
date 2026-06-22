@@ -1,0 +1,15 @@
+# Swift Package Manager build output
+.build/
+.swiftpm/
+
+# Packaged artifacts (attached to GitHub Releases instead)
+*.app/
+*.dmg
+dmg-staging/
+
+# Icon build intermediates
+AppIcon.iconset/
+icon_*.png
+
+# macOS
+.DS_Store
